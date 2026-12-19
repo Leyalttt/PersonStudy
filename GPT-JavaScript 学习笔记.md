@@ -1,4 +1,4 @@
-# GPT-Ja
+GPT-Ja
 
 [TOC]
 
@@ -4336,10 +4336,11 @@ const promise = new Promise((resolve, reject) => {
 
 这里先认识三个东西：
 
-1. `new Promise()`：创建一个 Promise 对象。
+1. ==new Promise()`：创建一个 Promise 对象。==
 2. `resolve`：成功时调用。
 3. `reject`：失败时调用。
 4.  Promise 创建时，里面的代码是同步执行
+5. 立即执行 (除非里面有异步和延时)
 
 ```js
 const promise = new Promise((resolve, reject) => {
@@ -4627,10 +4628,632 @@ promise
 2. 每个 .then() 接收到的 result 分别是多少？5 10 20 40
 ```
 
+
+
+2.解释 Promise 链式调用的数据传递过程。`resolve(value)` 会让 Promise 成功，并将 `value` 作为成功结果 then拿到结果进行下一步处理 then 里面的return 是给下一个链式调用then成功的值
+
+3.解释 Promise 链式调用的数据传递过程。`resolve(value)` 会让 Promise 成功，并将 `value` 作为成功结果 第一个then拿到结果进行处理 return 这个值作为下一个then接受的结果如果then里面还有new Promise 那么就会先执行这个Promise 拿到resolve (X) 把这个X 作为成功结果 给到下一个then
+
+
+
+##### **Promise 的失败处理**
+
 **当 Promise 失败时，如何捕获错误？**
+
+网络请求失败、服务器报错、数据读取失败。这时候就需要 `reject()` 和 `catch()`。
 
 它和 `.then()` 一起构成 Promise 成功与失败的处理体系。
 
-2.`resolve(value)` 会让 Promise 成功，并将 `value` 作为成功结果 then拿到结果进行下一步处理 then 里面的return 是给下一个链式调用then成功的值
+```js
+const promise = new Promise((resolve, reject) => {
+    reject("请求失败");
+});
+```
 
-3.`resolve(value)` 会让 Promise 成功，并将 `value` 作为成功结果 第一个then拿到结果进行处理 return 这个值作为下一个then接受的结果如果then里面还有new Promise 那么就会先执行这个Promise 拿到resolve (X) 把这个X 作为成功结果 给到下一个then
+这里发生了什么？
+
+1. 创建 Promise，初始状态是 `pending`。
+2. 执行 `reject("请求失败")`。
+3. Promise 状态变成 `rejected`。
+4. `"请求失败"` 成为失败原因。
+
+注意：`reject()` 和 `resolve()` 一样，都只是通知 Promise 状态和结果，并不会自动打印内容。
+
+**使用 catch() 接收失败结果**
+
+**reject() 只改变 Promise 的状态，不会像 return 一样终止当前函数。**
+
+**catch() 也会返回一个新的 Promise。**
+
+```js
+const promise = new Promise((resolve, reject) => {
+    reject("请求失败");
+});
+
+promise.catch((error) => {
+    console.log(error);
+});
+```
+
+练习:
+
+```js
+const promise = new Promise((resolve, reject) => {
+    console.log("A");
+
+    reject("请求失败");
+
+    console.log("B");
+});
+
+promise.catch((error) => {
+    console.log("C", error);
+});
+
+console.log("D");
+1. 最终输出顺序是什么？ABDC
+2. 为什么调用 reject() 后，console.log("B") 仍然会执行？失败并不耽误后续代码的执行吧
+catch() 中的 error 接收到什么？错误原因也就是"请求失败"
+```
+
+补充一个重要细节：
+
+`then()` 也可以接收第二个参数处理失败：
+
+```js
+promise.then(
+    (result) => {
+        console.log("成功", result);
+    },
+    (error) => {
+        console.log("失败", error);
+    }
+);
+```
+
+但我们目前先重点使用 `.then()` 和 `.catch()` 分开处理。
+
+```js
+const promise = new Promise((resolve, reject) => {
+    reject("错误 A");
+});
+
+promise
+    .then((result) => {
+        console.log("B", result);
+        return 100;
+    })
+    .then((result) => {
+        console.log("C", result);
+    })
+    .catch((error) => {
+        console.log("D", error);
+    });
+1. B 会输出吗？不会
+2. C 会输出吗？不会
+3. D 会输出什么？会
+```
+
+**Promise 处于 rejected 状态时，成功回调不会执行，失败原因会继续向后传递，直到遇到能够处理它的失败处理函数。**
+
+**Promise 的状态不可逆，说的是单个 Promise 对象，而不是整条 Promise 链。**
+
+**catch() 处理错误后，如果正常返回一个值，就可以让后续链条恢复成功。**
+
+**不过，还有一个细节：**
+
+**如果 `catch()` 没有写 `return`，它返回的新 Promise 也会成功，只不过成功结果是 `undefined`。**
+
+```js
+const promise = new Promise((resolve, reject) => {
+    reject("请求失败");
+});
+
+promise
+    .catch((error) => {
+        console.log(error);
+        return 100;
+    }) // 新Promise成功
+    .then((result) => {
+        console.log(result);
+    });
+1. catch() 会输出什么？请求失败
+2. 后面的 .then() 会执行吗？会执行
+3. 如果执行，接收到的 result 是多少？100吧
+```
+
+
+
+**finally() —— 无论成功还是失败，都会执行**
+
+**finally() 不管 Promise 最终成功还是失败，都会执行。**
+
+比如关闭加载动画。
+
+```js
+const promise = new Promise((resolve, reject) => {
+    resolve("请求成功");
+});
+
+promise
+    .then((result) => {
+        console.log("成功：", result);
+    })
+    .catch((error) => {
+        console.log("失败：", error);
+    })
+    .finally(() => {
+        console.log("请求结束");
+    });
+成功： 请求成功
+请求结束
+```
+
+**finally() 会返回新 Promise**
+
+他会保留之前Promise的状态, 他自己return 不会改变结果
+
+有个例外:`
+
+finally()返回 rejected Promise或者抛出错误：也会改变为失败状态。
+
+```js
+const promise = new Promise((resolve, reject) => {
+    reject("错误 A");
+});
+
+promise
+    .catch((error) => {
+        console.log("B", error);
+        return 100;
+    })
+    .finally(() => {
+        console.log("C");
+    })
+    .then((result) => {
+        console.log("D", result);
+    });
+1. 最终会输出什么？顺序是什么？错误 A C  D undefined 正确应该是B -> 错误 A-> C 100
+2. D 接收到的 result 是多少？ undefined 正确应该是 100
+```
+
+
+
+```js
+Promise.reject("错误 B")
+    .finally(() => {
+        console.log("A");
+        return 999;
+    })
+    .then((result) => {
+        console.log("B", result);
+    })
+    .catch((error) => {
+        console.log("C", error);
+    });
+1. A、B、C 哪些会执行？顺序是什么？A C 错误 B
+2. return 999 会不会让后面的 then() 执行？顺序就是Promise 是reject 失败 执行finally 打印A 返回的值 不改变后续的结果 状态依然是失败 执行catch 打印C return 999是finally的返回值 它不影响后续的结果 所以不会让then执行 catch接收到的就是 reject里面的
+3. 最终 catch() 接收到什么？错误 B
+```
+
+
+
+```js
+Promise.resolve(100)
+    .finally(() => {
+        return Promise.reject("清理失败");
+    })
+    .then((result) => {
+        console.log("成功：", result);
+    })
+    .catch((error) => {
+        console.log("失败：", error);
+    });
+
+```
+
+失败：清理失败
+
+**原来的失败原因被新的失败原因覆盖。**
+
+```js
+Promise.reject("原始错误")
+    .finally(() => {
+        return Promise.reject("新的错误");
+    })
+    .catch((error) => {
+        console.log(error);
+    });
+
+//新的错误
+```
+
+**Promise 综合练习**
+
+```js
+Promise.resolve(10)
+    .then((result) => {
+        console.log("A", result);
+        return result + 5;
+    })
+    .then((result) => {
+        console.log("B", result);
+        throw new Error("错误 C");
+    })
+    .catch((error) => {
+        console.log("C", error.message);
+        return 100;
+    })
+    .finally(() => {
+        console.log("D");
+        return 999;
+    })
+    .then((result) => {
+        console.log("E", result);
+    });
+1. 最终输出是什么？顺序是什么？A 10 B 15 C  错误 C D E 100
+2. 哪些回调会执行？哪些不会执行 ? 这些回调都会执行
+3. 最后一个 then() 接收到的 result 是多少？100
+4. 为什么 finally() 中的 return 999 没有改变最终结果？他不改变结果 他只保存之前的状态和结果
+```
+
+
+
+#### async / await
+
+`async/await` 就是为了让异步代码写起来更接近同步代码。
+
+`async` 是一个关键字，用来声明异步函数。
+
+**==async 函数无论 return 什么值，最终都会返回一个 Promise。==**
+
+`await` 通常写在 `async` 函数内部，用来等待一个 Promise 完成
+
+await 就是把resolve()里面的值拿出来 赋值给新变量
+
+```js
+async function test() {
+    return 100;
+}
+
+const result = test();
+
+console.log(result); return Promise.resolve(100);
+```
+
+
+
+```js
+function getData() {
+    return new Promise((resolve) => {
+        setTimeout(() => {
+            resolve("数据获取成功");
+        }, 2000);
+    });
+}
+
+async function test() {
+    const result = await getData();
+
+    console.log(result);
+}
+
+test();
+```
+
+const result = await getData();的意思是:
+
+1. 调用 `getData()`，得到一个 Promise。
+2. 等待这个 Promise 成功完成。
+3. 取出它的成功结果。
+4. 把结果赋值给 `result`。
+5. 继续执行后面的代码。
+
+注意一个关键区别：
+
+const result = getData();
+
+`result` 得到的是 Promise 对象。
+
+```
+const result = await getData();
+```
+
+`result` 得到的是 Promise 成功后的结果。
+
+```js
+async function test() {
+    const promise = Promise.resolve(100);
+
+    const result = await promise;
+
+    console.log(result);
+}
+
+test();
+```
+
+1.创建了一个 Promise 对象 给promise变量。
+
+**2.等待 Promise 成功，然后取出它的成功结果。**
+
+| 写法                     | 作用                                           |
+| ------------------------ | ---------------------------------------------- |
+| `new Promise()`          | 手动创建 Promise，通过 resolve/reject 决定状态 |
+| `Promise.resolve(100)`   | 直接创建一个成功的 Promise，结果为 100         |
+| `Promise.reject("错误")` | 直接创建一个失败的 Promise，原因是 "错误"      |
+
+注意：`Promise.resolve()` 不需要你手动调用 `resolve`，它创建出来的 Promise 已经是 fulfilled 状态了
+
+```js
+const a = Promise.resolve(200);
+
+const b = Promise.reject("请求失败");
+
+const c = new Promise((resolve) => {
+    resolve(300);
+});
+1. a 的状态和结果是什么？fulfilled结果 200 A 才是Promise对象
+2. b 的状态和失败原因是什么？rejected 结果 Promise 请求失败 b是Promise对象
+3. c 的状态和结果是什么？fulfilled 结果300 c是Promise对象
+```
+
+
+
+```js
+const a = Promise.resolve(200);
+
+console.log(a);
+- a：Promise 对象。
+- a 的状态：fulfilled。
+- a 的成功结果：200。
+```
+
+**await 如何处理 rejected Promise**
+
+**await 遇到 rejected Promise，会像在当前 async 函数中抛出一个错误一样**
+
+```js
+async function test() {
+    const promise = Promise.reject("请求失败");
+    // 创建了一个失败的 Promise：状态：rejected, 失败原因：请求失败
+
+    const result = await promise; 
+
+    console.log(result);
+}
+
+test();
+```
+
+**如何处理这个错误？**
+
+以使用之前学过的 `try...catch`：
+
+```js
+async function test() {
+    try {
+        const promise = Promise.reject("请求失败");
+
+        const result = await promise; // await 看到Promise状态是rejected 就跳进catch
+
+        console.log(result);
+    } catch (error) {
+        console.log("捕获错误：", error); // 捕获错误：请求失败
+    }
+}
+
+test();
+```
+
+
+
+```js
+async function test() {
+    try {
+        console.log("A");
+
+        const result = await Promise.reject("错误 B");
+
+        console.log("C", result);
+    } catch (error) {
+        console.log("D", error);
+    }
+
+    console.log("E");
+}
+
+test();
+
+console.log("F");
+1. 最终输出顺序是什么？A D 错误 B EF
+2. console.log("C", result) 会不会执行？不会
+3. 为什么 E 还能执行？错误呗捕获了
+```
+
+**await 遇到普通值会发生什么？**
+
+await 不仅能接收 Promise，也能接收普通值
+
+ `await` 遇到普通值 `100` 时，可以理解为先把它当作一个成功的 Promise 来处理：await Promise.resolve(100);
+
+```js
+async function test() {
+    const result = await 100;
+    console.log(result); // 100
+}
+```
+
+**单个await 的执行顺序**
+
+```js
+async function test() {
+    console.log("A");
+
+    const result = await 100;
+
+    console.log("B", result);
+}
+
+console.log("C");
+
+test();
+
+console.log("D");
+1. 最终输出顺序是什么？C A D B 100
+2. 为什么 B 不会紧跟在 A 后面执行？ await 要等待 await 100 执行完 await 下一行的代码要放进微任务里, 继续向下执行就是D
+```
+
+**多个 await 的执行顺序**
+
+```js
+async function test() {
+    console.log("A");
+
+    const a = await 100;
+
+    console.log("B", a);
+
+    const b = await 200;
+
+    console.log("C", b);
+}
+
+console.log("D");
+
+test();
+
+console.log("E");
+1. async 函数调用时，遇到第一个 await 之前的同步代码会怎样执行？同步代码正常执行
+2. 遇到 await 后，当前 async 函数会怎样？我不知道 正确答案 暂停执行
+3. 外部同步代码执行完毕后，微任务会怎样执行？从第一个开始执行
+```
+
+
+
+```js
+async function test() {
+    console.log("A");
+
+    await 100;
+
+    console.log("B");
+}
+
+console.log("C");
+
+test();
+
+console.log("D");
+```
+
+**多个 await 的暂停与恢复**
+
+```js
+async function test() {
+    console.log("A");
+
+    const a = await 100;
+    console.log("B", a);
+
+    const b = await 200;
+    console.log("C", b);
+}
+
+console.log("D");
+test();
+console.log("E");
+D A E B100 c 200 第二个await 后面的代码放入微任务里面
+```
+
+**总结Promise 和 async /await关系**
+
+await 会拿到 Promise 的成功结果
+
+`await` 可以接收普通值，也可以接收 Promise。普通值会按照一个成功完成的 Promise 来处理
+
+| Promise                             | async/await                     |
+| ----------------------------------- | ------------------------------- |
+| `.then()` 接收上一步的结果          | `await` 取得 Promise 的成功结果 |
+| `return` 把结果传给下一个 `.then()` | 变量保存中间结果                |
+| 通过链式调用组织流程                | 通过顺序代码组织流程            |
+
+```js
+async function test() {
+    const a = await Promise.resolve(10);
+    const b = await Promise.resolve(a + 20);
+    return b + 30;
+}
+
+test().then(result => console.log(result));
+```
+
+
+
+**await 遇到 rejected Promise、try...catch 捕获错误**
+
+当 `await` 等待一个 rejected Promise 时，会把这个失败转换成当前 async 函数中的错误，然后由 `try...catch` 捕获。
+
+```js
+async function test() {
+    try {
+        const result = await Promise.reject("请求失败");
+
+        console.log("A", result);
+    } catch (error) {
+        console.log("B", error);
+    }
+
+    console.log("C");
+}
+
+test();
+1. console.log("A", result) 会执行吗？ 不会
+2. catch 会打印什么？请求失败
+3. 最后的 console.log("C") 会执行吗？ 会
+```
+
+- Promise 链式调用使用 `.catch()` 捕获错误。
+- async/await 使用 `try...catch` 捕获错误。
+- 错误被捕获后，程序可以继续执行后续代码。
+
+```js
+async function test() {
+    try {
+        const result = await Promise.reject("请求失败");
+    } catch (error) {
+        console.log("捕获错误", error);
+        throw new Error("新的错误");
+    }
+
+    console.log("C");
+}
+
+test();
+```
+
+**catch 里面再次抛出错误，会不会影响后面的代码？**
+
+ 会 try catch 后面的代码不会执行 没有能接住错误
+
+```js
+async function test() {
+    try {
+        await Promise.reject("错误A");
+    } catch (error) {
+        console.log("B");
+    }
+
+    return 100;
+}
+
+test().then(result => {
+    console.log("C", result);
+}).catch(error => {
+    console.log("D", error);
+});
+1. 会打印 B 吗？会
+2. 会打印 C 还是 D？C
+3. 最终 test() 返回的 Promise 是 fulfilled 还是 rejected？fulfilled
+```
+
